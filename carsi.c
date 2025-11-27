@@ -1,15 +1,9 @@
-#include <sys/ioctl.h>
-#include <assert.h>
-#include <pthread.h>
-#include <stddef.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <string.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <termios.h>
-#include "commands.h"
+#include "carsi.h"
 
 /* Struct defenition for a command.
  * No field here is requried to be 
