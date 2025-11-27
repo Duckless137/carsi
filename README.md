@@ -29,5 +29,5 @@ Please follow these rules when contributing:
 - Use 2 spaces instead of tabs.
 - Declare variables in the traditional C-style at the top of scopes.
 - Use fairly descriptive variable names.
-- DO NOT use amigiously sized types (ints, longs, ect) in structs declarations. Only use c99's stdint types (uint32_t, etc). Pointers are exempt from this rule.
+- DO NOT use amigiously sized types (ints, longs, ect) in struct declarations. Only use c99's stdint types (uint32_t, etc). Pointers are exempt from this rule.
 - Please don't suggest a Rust/C++ rewrite.
