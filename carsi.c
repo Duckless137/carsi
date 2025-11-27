@@ -246,11 +246,11 @@ int init_cmdreader(cmdreader_t *reader) {
   command_list_t list = *reader->cmd_list;
   int fd;
   int err;
-  fd = fileno(reader->input);
   reader->__buf_i = 0;
   reader->__max_arg_depth = get_argcmd_depth(list.cmd_list, list.list_len, 0);
   memset(reader->read_buf, ' ', reader->buf_size);
   if (reader->flags & READ_INT) {
+    fd = fileno(reader->input);
     fputs("\033[?25l", stdout);
     err = tcgetattr(fd, &finfo);
     if (err) {
@@ -271,9 +271,10 @@ int init_cmdreader(cmdreader_t *reader) {
 }
 int free_cmdreader(cmdreader_t *reader) {
   static struct termios finfo;
-  int fd = fileno(reader->input);
+  int fd;
   int err;
   if (reader->flags & READ_INT) {
+    fd = fileno(reader->input);
     fputs("\033[?25h", stdout);
     err = tcgetattr(fd, &finfo);
     if (err) {
