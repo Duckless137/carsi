@@ -13,7 +13,9 @@ Any contributions would be helpful. For small changes (ex. bug fixes), simply op
 bigger changes or suggestions, please open an issue first.
 
 ## Todo:
-- [ ] Add more comments to make code more readable and maintainable
+- [ ] Fix major bugs
+- [x] Add more comments to make code more readable and maintainable
+- [ ] Add support for non-interactive commands
 - [ ] Add images to readme
 - [ ] Add better bounds checking and safety
 - [ ] Add support for command history
