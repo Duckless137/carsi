@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -10,12 +11,13 @@
  * touched by the user.
  */
 struct command_s {
-  // DO NOT REORDER
+  /* DO NOT REORDER */
   command_t *subcmd_list;
-  // DO NOT REORDER
+  /* DO NOT REORDER */
   uint32_t list_len;
-  // Could be removed if needed, but would
-  // require refactoring. Keeping for now.
+  /* Could be removed if needed, but would
+   * require refactoring. Keeping for now.
+   */
   uint8_t flags;
   uint8_t depth;
   uint16_t name_len;
@@ -30,16 +32,16 @@ typedef struct {
   uint16_t len;
 } argcomplete_t;
 
-
-
 #define print_indents(I) \
-  for (size_t __i = 0; __i < I; __i++) printf("│  ");\
+  do { \
+    size_t __i;\
+    for (__i = 0; __i < I; __i++) printf("│  ");\
+  } while (0);\
 
-
-// └├│─
 static void print_command(const command_t *cmd, const uint32_t indent) {
   command_t *subcmd, *list;
   uint32_t i, len, flags;
+  size_t __i;
   len = cmd->list_len;
   list = cmd->subcmd_list;
   flags = cmd->flags;
@@ -76,7 +78,7 @@ void debug_command(const command_t *cmd) {
 
 void debug_command_list(const command_list_t *cmd_list) {
   command_t *cmd, *list;
-  uint32_t i, len;
+  uint32_t i, j, len;
   len = cmd_list->list_len;
   list = cmd_list->cmd_list;
 
@@ -107,7 +109,6 @@ static uint32_t get_argcmd_depth(const command_t *list, const uint32_t len, uint
   return depth;
 }
 
-typedef void cmdact_t(void);
 #define cmd_assert(statement, msg) \
 if (! (statement)) { \
   fprintf(stderr, "ASSERTION FAILED: " msg "\n"); \
@@ -414,19 +415,48 @@ static foundcmd_t find_command(const char *name, uint32_t name_len, const comman
   return res;
 }
 
-static void handle_interactive(cmdreader_t *reader, int try_exec, int tab);
+static void handle_interactive(cmdreader_t *reader);
 int cmd_read(cmdreader_t *reader) {
-  int bytes_read = 0;
-  int ch, tab = 0;
-  int try_exec = 0;
-  // Using 32bit integers because they're
-  // generally faster to work with on modern CPUs
-  uint32_t buf_max = reader->buf_size;
-  uint32_t buf_i = reader->__buf_i;
-  char *buf = reader->read_buf;
-  FILE *input = reader->input;
+  if (reader->flags & READ_INT)
+    handle_interactive(reader);
+
+  return 0;
+}
+
+static void handle_interactive(cmdreader_t *reader) {
+  int ch, tab;
+  int try_exec;
+  uint32_t buf_max;
+  uint32_t buf_i;
+  uint32_t len, body_len, i, start;
+  uint32_t argcomplete_i;
+  size_t bytes_read, bytes_written;
+  char *buf, *str_buf;
+  FILE *input;
+  slice_t slice;
+  foundcmd_t found_cmd_meta;
+  command_t *found_cmd;
+  command_list_t list;
+  argcomplete_t argcomplete_list[reader->__max_arg_depth];
+  argcomplete_t *argcomplete_ptr, argcomplete;
+
+  tab = 0;
+  try_exec = 0;
+  argcomplete_i = 0;
+  start = 0;
+  bytes_read = 0;
+  bytes_written = 0;
+  buf_i   = reader->__buf_i;
+  buf_max = reader->buf_size;
+  buf     = reader->read_buf;
+  input   = reader->input;
+  list    = *reader->cmd_list;
+  found_cmd = NULL;
 
 
+  /* Read file until cannot find any more user input,
+   * then adds found data to buffer.
+   */
   do {
     ch = getc(input);
     switch (ch) {
@@ -465,48 +495,38 @@ int cmd_read(cmdreader_t *reader) {
     }
   } while (ch != -1);
   clearerr(reader->input);
-  if (bytes_read == 0) return 0;
+  if (bytes_read == 0) return;
   reader->__buf_i = buf_i;
-
-  if (reader->flags & READ_INT)
-    handle_interactive(reader, try_exec, tab);
-
-  return 0;
-}
-
-static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
-  char *buf = reader->read_buf;
-  slice_t slice;
-  uint32_t len, body_len, i;
-  uint32_t start = 0; 
-  uint32_t argcomplete_i = 0;
-  foundcmd_t found_cmd_meta;
-  size_t bytes_written = 0;
-  command_list_t list = *reader->cmd_list;
-  command_t *found_cmd = NULL;
-  argcomplete_t argcomplete_list[reader->__max_arg_depth];
-  argcomplete_t *argcomplete_ptr, argcomplete;
-  uint32_t buf_i = reader->__buf_i;
-
+  /* Go back to beginning of line */
   putc('\r', stdout);
+  /* Recurse through all input args */
   while (start < buf_i) {
     slice = parse_one_arg(reader, &start);
     len = slice.end - slice.start;
+    /* `len` includes the arg lenth plus whitespace
+     * if any, so trimmed length is stored in `body_len`
+     */
     body_len = len - (buf[slice.end - 1] == ' ');
 
+    /* Look for valid command */
     if (list.cmd_list) {
       found_cmd_meta = find_command(buf + slice.start, body_len, list.cmd_list, list.list_len);
       found_cmd = list.cmd_list + found_cmd_meta.idx;
     } else {
+      /* If no command found, set matching_letters to 0 */
       found_cmd_meta.matching_letters = 0;      
       found_cmd = NULL;
     }
 
     if (found_cmd_meta.matching_letters > 0) {
       if (found_cmd_meta.matching_letters == found_cmd->name_len) {
+        /* If full command is typed out just print */
         bytes_written += fwrite(buf + slice.start, 1, len, stdout);
         list = *((command_list_t *) found_cmd);
       } else if (body_len != len) {
+        /* If user tried to go to next arg
+         * at end of incomplete command
+         */
         list.cmd_list = NULL;
         list.list_len = 0;
         try_exec = 0;
@@ -514,7 +534,15 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
         bytes_written += fwrite(buf + slice.start, 1, len, stdout);
         fputs("\x1b[0m", stdout);
       } else if (slice.end == buf_i) {
+        /* If user types incomplete
+         * command at the end of command 
+         * string
+         */
         if (tab) {
+          /* If user tried to autocomplete
+           * then copy rest of command to 
+           * buffer
+           */
           memcpy(
             buf + slice.start + found_cmd_meta.matching_letters, 
             found_cmd->name + found_cmd_meta.matching_letters, 
@@ -523,6 +551,9 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
           bytes_written += fwrite(buf + slice.start, 1, found_cmd->name_len, stdout);
           reader->__buf_i = buf_i += found_cmd->name_len - found_cmd_meta.matching_letters;
         } else {
+          /* Print remaining part of command in 
+           * dark grey letters
+           */
           bytes_written += fwrite(buf + slice.start, 1, len, stdout);
           fputs("\x1b[30m", stdout);
           bytes_written += fwrite(
@@ -533,9 +564,13 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
           fputs("\x1b[0m", stdout);
         }
         
+        /* User cannot execute if last command is not ACTCMD */
         if (!(found_cmd->flags & CMDT_ACTCMD)) try_exec = 0;
         break;
       } else {
+        /* If command is incomplete and not last command
+         * print in red to alert user
+         */
         if (found_cmd_meta.matching_letters < found_cmd->name_len) {
           fputs("\x1b[31m", stdout);
           try_exec = 0;
@@ -544,6 +579,9 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
         fputs("\x1b[0m", stdout);
       }
     } else if (found_cmd && found_cmd->flags & CMDT_ARGCMD) {
+      /* Ignore lack of matching letters
+       * if argcmd was found
+       */
       if (try_exec) {
         argcomplete_ptr = argcomplete_list + argcomplete_i++;
         argcomplete_ptr->offset = slice.start; 
@@ -553,6 +591,9 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
       bytes_written += fwrite(buf + slice.start, 1, len, stdout);
       list = *((command_list_t*) found_cmd);
     } else {
+      /* If command list has no arg commands and no 
+       * matches, print user text in red and unset `try_exec`
+       */
       list.cmd_list = NULL;
       list.list_len = 0;
       try_exec = 0;
@@ -561,22 +602,30 @@ static void handle_interactive(cmdreader_t *reader, int try_exec, int tab) {
       fputs("\x1b[0m", stdout);
     }
   }
+  /* Print dummy cursor */
   fputs("\x1b[7m \x1b[0m", stdout);
   bytes_written++;
 
   if (bytes_written < reader->__buf_longest)
     fwrite(buf + start, 1, reader->__buf_longest - bytes_written, stdout); 
   reader->__buf_longest = bytes_written;
+  /* Only execute command if return was pressed
+   * and commands are all valid
+   */
   if (try_exec) {
     for (i = 0; i < argcomplete_i; i++) {
       argcomplete = argcomplete_list[i];
-      *argcomplete.arg_ptr = strndup(buf + argcomplete.offset, argcomplete.len);
+      str_buf = malloc(argcomplete.len + 1);
+      strncat(str_buf, buf + argcomplete.offset, argcomplete.len);
+      *argcomplete.arg_ptr = str_buf;
     }
 
     putchar('\n');
+    /* Reset buffer */
     memset(buf, ' ', buf_i);
     reader->__buf_i = 0;
     reader->__buf_longest = 0;
     found_cmd->action();
   }
+  return;
 }
